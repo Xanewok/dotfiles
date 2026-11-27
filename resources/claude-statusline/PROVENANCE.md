@@ -23,4 +23,7 @@ Every file here is canonical; edit it in place. Its old source, `bloosh-workspac
 exists. `lib/prices.json` is the file that goes stale: when Anthropic reprices or ships a model, update
 it from https://platform.claude.com/docs/en/about-claude/pricing.
 
+Not priced, on purpose: Haiku 5.5's higher rate for prompts above 100k tokens (it would need a price per
+request, and it adds well under 1% while Haiku is not the main model), web-search fees and fast mode.
+
 Tests: `node --test resources/claude-statusline/test/*.test.mjs`.

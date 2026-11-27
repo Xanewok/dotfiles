@@ -48,6 +48,19 @@ test('prompt_cache past expires_at is cold even when it says warm', () => {
   assert.equal(out, '❄️ COLD · next 45k');
 });
 
+test('mid-turn shows working even when prompt_cache is present', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'statusline-tp-'));
+  try {
+    const transcript = join(dir, 'session.jsonl');
+    const record = { type: 'assistant', timestamp: new Date().toISOString(), message: { stop_reason: 'tool_use' } };
+    writeFileSync(transcript, JSON.stringify(record) + '\n');
+    const prompt_cache = { warm: true, expires_at: now() + 630, recache_tokens_if_cold: 120000 };
+    assert.equal(render({ transcript_path: transcript, prompt_cache }), '⏳');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('without prompt_cache the warmth comes from the transcript', () => {
   const dir = mkdtempSync(join(tmpdir(), 'statusline-tp-'));
   try {

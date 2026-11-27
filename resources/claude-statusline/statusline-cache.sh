@@ -28,27 +28,33 @@ winlabel() { case "$1" in 1000000) echo 1M ;; 200000) echo 200k ;; *) kfmt "$1" 
 # minute), ❄️ cold, ⏳ working. Claude Code's own prompt_cache data wins when the payload carries it; otherwise
 # idle = now - last transcript ts; window = 1h/5m per the most recent cache-WRITE.
 render_cache() {
-  if printf '%s' "$in" | jq -e '.prompt_cache | type == "object"' >/dev/null 2>&1; then
-    render_prompt_cache
+  local has_prompt_cache=0
+  printf '%s' "$in" | jq -e '.prompt_cache | type == "object"' >/dev/null 2>&1 && has_prompt_cache=1
+
+  local tp; tp=$(printf '%s' "$in" | jq -r '.transcript_path // empty')
+  if [ -z "$tp" ] || [ ! -f "$tp" ]; then
+    [ "$has_prompt_cache" = 1 ] && render_prompt_cache
     return 0
   fi
-  local tp; tp=$(printf '%s' "$in" | jq -r '.transcript_path // empty')
-  [ -n "$tp" ] && [ -f "$tp" ] || return 0
   local tail80; tail80=$(tail -n 80 "$tp" 2>/dev/null)
 
   # Last CONVERSATIONAL record (skip meta records + sidechains): "type<TAB>stop_reason<TAB>timestamp"
   local last; last=$(printf '%s' "$tail80" | jq -rR 'fromjson?
       | select((.type=="user" or .type=="assistant") and .isSidechain != true)
       | "\(.type)\t\(.message.stop_reason // "")\t\(.timestamp // "")"' 2>/dev/null | tail -n1)
-  [ -n "$last" ] || return 0
-  local ltype lsr ts; IFS=$'\t' read -r ltype lsr ts <<< "$last"
+  local ltype="" lsr="" ts=""
+  [ -n "$last" ] && IFS=$'\t' read -r ltype lsr ts <<< "$last"
 
   # WORKING ⇔ mid-turn; IDLE (awaiting you) ⇔ an assistant turn that handed control back.
-  if ! { [ "$ltype" = assistant ] && { [ "$lsr" = end_turn ] || [ "$lsr" = stop_sequence ]; }; }; then
+  if [ -n "$last" ] && ! { [ "$ltype" = assistant ] && { [ "$lsr" = end_turn ] || [ "$lsr" = stop_sequence ]; }; }; then
     printf '\342\217\263'                                                    # ⏳
     return 0
   fi
-  [ -n "$ts" ] || return 0
+  if [ "$has_prompt_cache" = 1 ]; then
+    render_prompt_cache
+    return 0
+  fi
+  [ -n "$last" ] && [ -n "$ts" ] || return 0
 
   local win
   win=$(printf '%s' "$tail80" | jq -rR 'fromjson? | .message.usage.cache_creation
