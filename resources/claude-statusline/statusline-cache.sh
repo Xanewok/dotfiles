@@ -3,9 +3,8 @@
 # current-segment burn (main+subagents) + rolling first-response latency.
 #
 # Segments are independent `render_* -> string` functions ('' => dropped), joined left→right by " │ ".
-# The node-backed segments (burn, latency) are VENDORED siblings under cc/ + lib/ (self-contained — this
-# copy runs on any machine with node, no bloosh-workspace checkout needed). See PROVENANCE.md for the
-# .agents source of truth and the re-sync command (prices.json in particular drifts as Anthropic reprices).
+# The node-backed segments (burn, latency) are siblings under cc/ + lib/, so this runs on any machine with
+# node. lib/prices.json drifts as Anthropic reprices; see PROVENANCE.md.
 #
 # Additive + resilient (dotfiles doctrine): every external tool is guarded; a missing jq / node / transcript
 # / GNU-date just drops that segment — it never errors out the status bar.
@@ -26,8 +25,13 @@ kfmt()     { local n=$1; if [ "$n" -ge 1000 ] 2>/dev/null; then echo "$(( (n + 5
 winlabel() { case "$1" in 1000000) echo 1M ;; 200000) echo 200k ;; *) kfmt "$1" ;; esac; }
 
 # ── cache warmth — a compact suffix fused onto the context meter: 🔥[Xm] warm (min left, [<1m] under a
-# minute), ❄️ cold, ⏳ working. idle = now - last transcript ts; window = 1h/5m per the most recent cache-WRITE.
+# minute), ❄️ cold, ⏳ working. Claude Code's own prompt_cache data wins when the payload carries it; otherwise
+# idle = now - last transcript ts; window = 1h/5m per the most recent cache-WRITE.
 render_cache() {
+  if printf '%s' "$in" | jq -e '.prompt_cache | type == "object"' >/dev/null 2>&1; then
+    render_prompt_cache
+    return 0
+  fi
   local tp; tp=$(printf '%s' "$in" | jq -r '.transcript_path // empty')
   [ -n "$tp" ] && [ -f "$tp" ] || return 0
   local tail80; tail80=$(tail -n 80 "$tp" 2>/dev/null)
@@ -67,6 +71,28 @@ render_cache() {
     fi
   else
     printf '\342\235\204\357\270\217'                                        # ❄️
+  fi
+}
+
+# From the payload's prompt_cache (code.claude.com/docs/en/statusline#prompt-cache-fields). Cold shows the
+# rewrite the next turn pays: ❄️ COLD · next 120k. A payload read after expires_at is cold whatever `warm` says.
+render_prompt_cache() {
+  # Only the last field may be empty: `read` merges adjacent tabs, so an empty middle field would shift the rest.
+  local warm expires recache
+  IFS=$'\t' read -r warm expires recache < <(printf '%s' "$in" | jq -r '.prompt_cache
+      | "\(.warm)\t\(.expires_at // 0 | floor)\t\(.recache_tokens_if_cold // "")"' 2>/dev/null)
+  local left=0
+  if [ "$warm" = true ]; then
+    left=$((expires - $(date +%s)))
+  fi
+  if [ "$left" -ge 60 ]; then
+    printf '\360\237\224\245[%dm]' $((left / 60))                            # 🔥[Xm]
+  elif [ "$left" -gt 0 ]; then
+    printf '\360\237\224\245[<1m]'                                           # 🔥[<1m]
+  elif [ -n "$recache" ]; then
+    printf '\342\235\204\357\270\217 COLD \302\267 next %s' "$(kfmt "$recache")"   # ❄️ COLD · next 120k
+  else
+    printf '\342\235\204\357\270\217 COLD'                                   # ❄️ COLD
   fi
 }
 
@@ -127,6 +153,7 @@ render_limits() {
     local label=${w%%:*} key=${w#*:} used reset
     IFS=$'\t' read -r used reset < <(printf '%s' "$in" | jq -r --arg k "$key" '.rate_limits[$k] // {} | "\(.used_percentage // "")\t\(.resets_at // "")"' 2>/dev/null)
     case "${used:-}" in ''|null) continue;; esac
+    used=${used%.*}                               # a fractional percentage is a bash arithmetic syntax error
     local rem=$((100 - used))
     [ "$rem" -le 50 ] 2>/dev/null && elevated=1   # quiet until a window is ≥50% used
     # binding = least budget left; tie → later reset (refills slowest, so scarcer)

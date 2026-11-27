@@ -29,41 +29,40 @@ function loadPrices() {
 export function priceFor(model) {
   if (!model) return null;
   const prices = loadPrices();
-  if (prices[model]) return prices[model];
+  if (prices[model]) return withCachePrices(prices[model]);
   let best = null, bestLen = 0;
   for (const key of Object.keys(prices)) {
     if (key === '_comment') continue;
     if (model.startsWith(key) && key.length > bestLen) { best = prices[key]; bestLen = key.length; }
   }
-  return best;
+  return best && withCachePrices(best);
 }
 
-// Prompt-cache pricing multipliers on the base input rate (Anthropic; see shared/prompt-caching.md):
-// reads bill ~0.1x, writes bill 1.25x (5m TTL) or 2x (1h TTL). Applied to Claude models only.
-const CACHE_READ_MULT = 0.1;
-const CACHE_WRITE_5M_MULT = 1.25;
-const CACHE_WRITE_1H_MULT = 2.0;   // CC's main session caches at the 1h tier — the common case
+// A row without cache prices (a non-Claude model) bills cache tokens at its input price: its provider's cache
+// discount is not known here.
+function withCachePrices(row) {
+  return {
+    input: row.input,
+    output: row.output,
+    cache_read: row.cache_read ?? row.input,
+    cache_write_5m: row.cache_write_5m ?? row.input,
+    cache_write_1h: row.cache_write_1h ?? row.input,
+  };
+}
 
-// usage: {input, output, cache_read, cache_creation} (nulls allowed). Cache WRITES are priced by TTL when the
-// usage carries the split — cache_creation_1h / cache_creation_5m (from CC's usage.cache_creation.ephemeral_
-// {1h,5m}_input_tokens) are billed 2x / 1.25x exactly; otherwise the flat cache_creation is priced at the 5m
-// rate (1.25x). Reads bill 0.1x. This is what makes the cc no-total_cost_usd fallback realistic (reads
-// dominate throughput at 0.1x, so folding cache in at full price overestimated ~8-9x). Non-Claude (codex/
-// OpenAI): cache tokens stay full-price input — the provider's cache discount differs and isn't known here.
+// usage: {input, output, cache_read, cache_creation, cache_creation_1h} (nulls allowed). cache_creation counts
+// every cache write; the cache_creation_1h part of it bills at the 1-hour rate, the rest at the 5-minute rate.
 export function computeCost(usage, model) {
   const p = priceFor(model);
   if (!p) return { cost_usd: null, prices_used: null };
-  const claude = typeof model === 'string' && model.startsWith('claude');
-  const readMult = claude ? CACHE_READ_MULT : 1;
-  let writeTok;
-  if (claude && (usage.cache_creation_1h != null || usage.cache_creation_5m != null)) {   // exact TTL split
-    writeTok = (usage.cache_creation_1h || 0) * CACHE_WRITE_1H_MULT + (usage.cache_creation_5m || 0) * CACHE_WRITE_5M_MULT;
-  } else {                                                                                 // flat fallback
-    writeTok = (usage.cache_creation || 0) * (claude ? CACHE_WRITE_5M_MULT : 1);
-  }
-  const inTok = (usage.input || 0) + (usage.cache_read || 0) * readMult + writeTok;
-  const cost = (inTok / 1e6) * p.input + ((usage.output || 0) / 1e6) * p.output;
-  return { cost_usd: Math.round(cost * 1e6) / 1e6, prices_used: { model, input_per_1m: p.input, output_per_1m: p.output } };
+  const write1h = usage.cache_creation_1h || 0;
+  const write5m = Math.max(0, (usage.cache_creation || 0) - write1h);
+  const microUsd = (usage.input || 0) * p.input
+    + (usage.output || 0) * p.output
+    + (usage.cache_read || 0) * p.cache_read
+    + write5m * p.cache_write_5m
+    + write1h * p.cache_write_1h;
+  return { cost_usd: Math.round(microUsd) / 1e6, prices_used: { model, input_per_1m: p.input, output_per_1m: p.output } };
 }
 
 // `claude -p --output-format json` result → { text, usage, cost_usd, model } or null if stdout isn't that JSON

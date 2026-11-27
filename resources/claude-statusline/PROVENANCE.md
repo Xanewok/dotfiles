@@ -1,8 +1,7 @@
-# claude-statusline — vendored from bloosh-workspace/.agents
+# claude-statusline
 
-The Claude Code statusLine and its two node-backed meters. Vendored here so the line is
-**self-contained** — it renders on any machine with `node`, without a `bloosh-workspace`
-checkout. `install.sh` copies this dir to `~/.config/xanewok-dotfiles/resources/claude-statusline/`
+The Claude Code statusLine and its two node-backed meters. It is **self-contained**: it renders on any
+machine with `node`. `install.sh` copies this dir to `~/.config/xanewok-dotfiles/resources/claude-statusline/`
 and jq-merges the `statusLine` command into `~/.claude/settings.json` (see `profiles/config.sh`).
 
 ## The line
@@ -11,23 +10,17 @@ and jq-merges the `statusLine` command into `~/.claude/settings.json` (see `prof
    context fill    cache warmth    segment burn (main+sub eff)      responsiveness
 ```
 - **context** (`render_ctx`, pure bash) — window fill; colour green→red as it grows.
-- **cache warmth** (`render_cache`, pure bash) — 🔥 warm / ❄️ COLD / ⏳ working; TTL read from traffic.
-- **burn** (`cc/cost-meter.mjs`) — 🧠 main + 🤖 subagent effective (input-equiv) tokens since the last
-  compaction, from fixed weights. Only the dollar view (`COST_METER_USD=1`) needs the pricer
-  (`lib/usage.mjs` + `lib/prices.json`).
+- **cache warmth** (`render_cache`, pure bash) — 🔥 warm / ❄️ COLD / ⏳ working; from the payload's
+  `prompt_cache` when Claude Code sends it, else with the TTL read from transcript traffic.
+- **burn** (`cc/cost-meter.mjs`) — 🧠 main + 🤖 subagent effective tokens since the last compaction:
+  every model's usage priced from `lib/prices.json` (through `lib/usage.mjs`), in main-model
+  input-equivalent tokens. A model missing from the table counts with fixed weights and shows `~`.
 - **latency** (`cc/latency-meter.mjs`) — ⏱ mean first-response latency over the last 5 turns (upper
   bound on TTFT; see the file header). Standalone, no pricer.
 
-## Source of truth & re-sync (the vendoring drift)
-`latency-meter.mjs`, `usage.mjs` and `prices.json` are **byte-identical copies** — maintain them in
-`.agents`, re-sync here:
-```
-AG=~/repos/bloosh-workspace/.agents/bin/driver
-cp "$AG/cc/latency-meter.mjs"                          cc/
-cp "$AG/lib/usage.mjs"     "$AG/lib/prices.json"       lib/
-```
-`cost-meter.mjs` is canonical here since it became incremental (it reads only appended bytes, in chunks,
-because transcripts outgrow V8's maximum string length); do not overwrite it from `.agents`.
-`prices.json` is the one that rots: when Anthropic reprices, update it in `.agents` and re-run the
-copy above. `statusline-cache.sh` is NOT a copy — it's canonical here (meters resolved relative to its
-own dir, not the `.agents` path) — edit it in place.
+## Source of truth
+Every file here is canonical; edit it in place. Its old source, `bloosh-workspace/.agents`, no longer
+exists. `lib/prices.json` is the file that goes stale: when Anthropic reprices or ships a model, update
+it from https://platform.claude.com/docs/en/about-claude/pricing.
+
+Tests: `node --test resources/claude-statusline/test/*.test.mjs`.
