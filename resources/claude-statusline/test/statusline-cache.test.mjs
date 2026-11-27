@@ -38,14 +38,14 @@ test('prompt_cache warm shows the minutes left to expires_at', () => {
   assert.equal(out, '\u{1F525}[10m]');
 });
 
-test('prompt_cache cold shows the rewrite the next turn pays', () => {
+test('prompt_cache cold shows the snowflake', () => {
   const out = render({ prompt_cache: { warm: false, expires_at: null, recache_tokens_if_cold: 120000 } });
-  assert.equal(out, '❄️ COLD · next 120k');
+  assert.equal(out, '❄️');
 });
 
 test('prompt_cache past expires_at is cold even when it says warm', () => {
   const out = render({ prompt_cache: { warm: true, expires_at: now() - 5, recache_tokens_if_cold: 45000 } });
-  assert.equal(out, '❄️ COLD · next 45k');
+  assert.equal(out, '❄️');
 });
 
 test('mid-turn shows working even when prompt_cache is present', () => {

@@ -80,13 +80,12 @@ render_cache() {
   fi
 }
 
-# From the payload's prompt_cache (code.claude.com/docs/en/statusline#prompt-cache-fields). Cold shows the
-# rewrite the next turn pays: ❄️ COLD · next 120k. A payload read after expires_at is cold whatever `warm` says.
+# From the payload's prompt_cache (code.claude.com/docs/en/statusline#prompt-cache-fields). A payload read
+# after expires_at is cold whatever `warm` says. The cold rewrite is about the context size the line already shows.
 render_prompt_cache() {
-  # Only the last field may be empty: `read` merges adjacent tabs, so an empty middle field would shift the rest.
-  local warm expires recache
-  IFS=$'\t' read -r warm expires recache < <(printf '%s' "$in" | jq -r '.prompt_cache
-      | "\(.warm)\t\(.expires_at // 0 | floor)\t\(.recache_tokens_if_cold // "")"' 2>/dev/null)
+  local warm expires
+  IFS=$'\t' read -r warm expires < <(printf '%s' "$in" | jq -r '.prompt_cache
+      | "\(.warm)\t\(.expires_at // 0 | floor)"' 2>/dev/null)
   local left=0
   if [ "$warm" = true ]; then
     left=$((expires - $(date +%s)))
@@ -95,10 +94,8 @@ render_prompt_cache() {
     printf '\360\237\224\245[%dm]' $((left / 60))                            # 🔥[Xm]
   elif [ "$left" -gt 0 ]; then
     printf '\360\237\224\245[<1m]'                                           # 🔥[<1m]
-  elif [ -n "$recache" ]; then
-    printf '\342\235\204\357\270\217 COLD \302\267 next %s' "$(kfmt "$recache")"   # ❄️ COLD · next 120k
   else
-    printf '\342\235\204\357\270\217 COLD'                                   # ❄️ COLD
+    printf '\342\235\204\357\270\217'                                        # ❄️
   fi
 }
 

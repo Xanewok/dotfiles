@@ -10,7 +10,7 @@ and jq-merges the `statusLine` command into `~/.claude/settings.json` (see `prof
    context fill    cache warmth    segment burn (main+sub eff)      responsiveness
 ```
 - **context** (`render_ctx`, pure bash) — window fill; colour green→red as it grows.
-- **cache warmth** (`render_cache`, pure bash) — 🔥 warm / ❄️ COLD / ⏳ working; from the payload's
+- **cache warmth** (`render_cache`, pure bash) — 🔥 warm / ❄️ cold / ⏳ working; from the payload's
   `prompt_cache` when Claude Code sends it, else with the TTL read from transcript traffic.
 - **burn** (`cc/cost-meter.mjs`) — 🧠 main + 🤖 subagent effective tokens since the last compaction:
   every model's usage priced from `lib/prices.json` (through `lib/usage.mjs`), in main-model
